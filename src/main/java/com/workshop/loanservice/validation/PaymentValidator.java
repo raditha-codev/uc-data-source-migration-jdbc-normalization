@@ -127,8 +127,8 @@ public class PaymentValidator implements ValidationRule {
             checkNonNegative("PMT_PRIN_AMT", p.getPrincipalAmount(), principal, c);
             checkNonNegative("PMT_INT_AMT", p.getInterestAmount(), interest, c);
             checkNonNegative("PMT_ESCROW_AMT", p.getEscrowAmount(), escrow, c);
+            checkNonNegative("PMT_LATE_FEE", p.getLateFee(), lateFee, c);
         }
-        checkNonNegative("PMT_LATE_FEE", p.getLateFee(), lateFee, c);
 
         if (total.isPresent() && parsedOrAbsent(p.getPrincipalAmount(), principal)
                 && parsedOrAbsent(p.getInterestAmount(), interest)

@@ -462,6 +462,10 @@ class DataQualityValidationTest {
             reversal.setStatusCode("REV");
             reversal.setTotalAmount("-1,000.00");
             reversal.setPrincipalAmount("-1,000.00");
+            reversal.setLateFee("-25.00");
+            reversal.setInterestAmount("-500.00");
+            reversal.setEscrowAmount("-100.00");
+            reversal.setTotalAmount("-1,625.00");
             TableValidationResult result = run(List.of(loan("LN-1")), negative, reversal);
             assertThat(violations(result, "P-1", PaymentValidator.NEGATIVE_AMOUNT)).hasSize(2);
             assertThat(violations(result, "P-2", PaymentValidator.NEGATIVE_AMOUNT)).isEmpty();
