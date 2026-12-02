@@ -275,7 +275,7 @@ Live run of `GET /api/data-quality/report` against the seed data:
 ## 6. Running
 
 ```bash
-./mvnw test                                   # 74 tests
+./mvnw test                                   # 78 tests
 ./mvnw spring-boot:run
 curl -s localhost:8080/api/data-quality/report | jq '.overallScore, .violationCounts'
 ```
