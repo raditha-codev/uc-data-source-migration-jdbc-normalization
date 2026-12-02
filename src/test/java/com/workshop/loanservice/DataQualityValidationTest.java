@@ -313,6 +313,14 @@ class DataQualityValidationTest {
         }
 
         @Test
+        void referenceMatchingOnlyAfterTrimIsOrphan() {
+            LegacyLoanAccount a = loan("LN-1");
+            a.setBorrowerId("B-1 ");
+            a.setProductCode(" FXD30");
+            assertThat(rules(run(a))).contains(LoanAccountValidator.ORPHAN_BORROWER, LoanAccountValidator.ORPHAN_PRODUCT);
+        }
+
+        @Test
         void crossFieldRules() {
             LegacyLoanAccount a = loan("LN-1");
             a.setMaturityDate("01/01/2019");
@@ -401,6 +409,13 @@ class DataQualityValidationTest {
             TableValidationResult result = run(List.of(loan("LN-1"), orphanedLoan), toMissingLoan, toOrphanedLoan);
             assertThat(violations(result, "P-1", PaymentValidator.ORPHAN_LOAN)).hasSize(1);
             assertThat(violations(result, "P-2", PaymentValidator.ORPHAN_BORROWER_VIA_LOAN)).hasSize(1);
+        }
+
+        @Test
+        void loanReferenceMatchingOnlyAfterTrimIsOrphan() {
+            LegacyPayment p = payment("P-1");
+            p.setLoanAccountNumber(" LN-1");
+            assertThat(violations(run(List.of(loan("LN-1")), p), "P-1", PaymentValidator.ORPHAN_LOAN)).hasSize(1);
         }
 
         @Test

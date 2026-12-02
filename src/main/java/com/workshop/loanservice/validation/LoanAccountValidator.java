@@ -146,12 +146,12 @@ public class LoanAccountValidator implements ValidationRule {
         Optional<String> status = c.code("LN_STAT_CD", a.getStatusCode(), STATUS_CODES);
         c.code("PROP_TYP_CD", a.getPropertyType(), PROPERTY_TYPES);
 
-        String borrowerId = FieldChecks.trimToNull(a.getBorrowerId());
+        String borrowerId = referenceKey(a.getBorrowerId());
         LegacyBorrower borrower = borrowerId == null ? null : borrowersById.get(borrowerId);
         if (borrowerId != null && borrower == null) {
             c.error(ORPHAN_BORROWER, "BORR_ID '" + a.getBorrowerId() + "' does not exist in " + BorrowerValidator.TABLE);
         }
-        String productCode = FieldChecks.trimToNull(a.getProductCode());
+        String productCode = referenceKey(a.getProductCode());
         if (productCode != null && !productCodes.contains(productCode)) {
             c.error(ORPHAN_PRODUCT, "PROD_CD '" + a.getProductCode() + "' does not exist in " + LoanProductValidator.TABLE);
         }
@@ -179,7 +179,7 @@ public class LoanAccountValidator implements ValidationRule {
         });
 
         escrowBalance.filter(bal -> bal.signum() > 0).ifPresent(bal -> {
-            String loanId = FieldChecks.trimToNull(a.getLoanAccountNumber());
+            String loanId = referenceKey(a.getLoanAccountNumber());
             BigDecimal paid = loanId == null ? BigDecimal.ZERO : escrowPaidByLoan.getOrDefault(loanId, BigDecimal.ZERO);
             if (paid.signum() == 0) {
                 c.warn(ESCROW_WITHOUT_ESCROW_PAYMENTS, "LN_ESCROW_BAL '" + a.getEscrowBalance()
@@ -219,7 +219,7 @@ public class LoanAccountValidator implements ValidationRule {
     private static Map<String, BigDecimal> escrowPaidByLoan(List<LegacyPayment> payments) {
         Map<String, BigDecimal> paid = new HashMap<>();
         for (LegacyPayment p : payments) {
-            String loanId = FieldChecks.trimToNull(p.getLoanAccountNumber());
+            String loanId = referenceKey(p.getLoanAccountNumber());
             if (loanId == null) {
                 continue;
             }
@@ -229,9 +229,18 @@ public class LoanAccountValidator implements ValidationRule {
         return paid;
     }
 
+    /**
+     * Indexes parents by their stored key, untrimmed: the migration resolves foreign keys by exact
+     * value, so a reference that matches only after trimming is an orphan.
+     */
     static <T> Map<String, T> indexById(List<T> records, Function<T, String> idGetter) {
         return records.stream()
-                .filter(r -> FieldChecks.trimToNull(idGetter.apply(r)) != null)
-                .collect(Collectors.toMap(r -> FieldChecks.trimToNull(idGetter.apply(r)), r -> r, (first, dup) -> first));
+                .filter(r -> referenceKey(idGetter.apply(r)) != null)
+                .collect(Collectors.toMap(r -> idGetter.apply(r), r -> r, (first, dup) -> first));
+    }
+
+    /** Stored key as-is, or null when blank. */
+    static String referenceKey(String value) {
+        return FieldChecks.isBlank(value) ? null : value;
     }
 }

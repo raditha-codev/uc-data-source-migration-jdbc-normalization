@@ -159,7 +159,7 @@ public class PaymentValidator implements ValidationRule {
 
     private void checkLoanReference(LegacyPayment p, RecordChecker c,
                                     Map<String, LegacyLoanAccount> loansById, Set<String> borrowerIds) {
-        String loanId = FieldChecks.trimToNull(p.getLoanAccountNumber());
+        String loanId = LoanAccountValidator.referenceKey(p.getLoanAccountNumber());
         if (loanId == null) {
             return;
         }
@@ -168,7 +168,7 @@ public class PaymentValidator implements ValidationRule {
             c.error(ORPHAN_LOAN, "LN_ACCT_NBR '" + p.getLoanAccountNumber() + "' does not exist in " + LoanAccountValidator.TABLE);
             return;
         }
-        String borrowerId = FieldChecks.trimToNull(loan.getBorrowerId());
+        String borrowerId = LoanAccountValidator.referenceKey(loan.getBorrowerId());
         if (borrowerId == null || !borrowerIds.contains(borrowerId)) {
             c.error(ORPHAN_BORROWER_VIA_LOAN, "loan '" + loanId + "' references BORR_ID '" + loan.getBorrowerId()
                     + "' which does not exist in " + BorrowerValidator.TABLE);
