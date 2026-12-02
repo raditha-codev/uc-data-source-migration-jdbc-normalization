@@ -224,7 +224,9 @@ public class LoanAccountValidator implements ValidationRule {
                 continue;
             }
             BigDecimal escrow = FieldChecks.parseAmount(p.getEscrowAmount()).orElse(BigDecimal.ZERO);
-            paid.merge(loanId, escrow.abs(), BigDecimal::add);
+            if (escrow.signum() > 0) {
+                paid.merge(loanId, escrow, BigDecimal::add);
+            }
         }
         return paid;
     }

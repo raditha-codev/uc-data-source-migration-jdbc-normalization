@@ -344,6 +344,17 @@ class DataQualityValidationTest {
         }
 
         @Test
+        void negativeEscrowReversalDoesNotCountAsContribution() {
+            LegacyLoanAccount a = loan("LN-1");
+            a.setEscrowBalance("2,100.00");
+            LegacyPayment reversal = payment("P-1");
+            reversal.setEscrowAmount("-100.00");
+            TableValidationResult result = validator.validate(List.of(a), List.of(borrower("B-1")),
+                    List.of(product("FXD30")), List.of(reversal));
+            assertThat(violations(result, "LN-1", LoanAccountValidator.ESCROW_WITHOUT_ESCROW_PAYMENTS)).hasSize(1);
+        }
+
+        @Test
         void denormalizedNameMismatchIsWarning() {
             LegacyLoanAccount a = loan("LN-1");
             a.setBorrowerLastName("Smith");
