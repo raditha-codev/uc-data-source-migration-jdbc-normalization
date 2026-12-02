@@ -193,8 +193,8 @@ public class LoanAccountValidator implements ValidationRule {
             String ssnLast4 = FieldChecks.trimToNull(a.getBorrowerSsnLast4());
             String phoneLast4 = lastFourDigits(borrower.getPhoneNumber());
             if (ssnLast4 != null && ssnLast4.equals(phoneLast4)) {
-                c.warn(SSN_LAST4_MATCHES_PHONE, "BORR_SSN_LST4 '" + ssnLast4
-                        + "' equals the last 4 digits of BORR_PH_NBR '" + borrower.getPhoneNumber() + "'");
+                c.warn(SSN_LAST4_MATCHES_PHONE, "BORR_SSN_LST4 equals the last 4 digits of BORR_PH_NBR"
+                        + " (values withheld)");
             }
         }
     }

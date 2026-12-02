@@ -92,7 +92,8 @@ class DataQualityValidationTest {
         void ssnLastFourMatchingPhoneLastFourIsFlagged() {
             TableValidationResult result = loanValidator().validate();
             assertThat(result.violations()).filteredOn(v -> v.rule().equals(LoanAccountValidator.SSN_LAST4_MATCHES_PHONE))
-                    .hasSize(5);
+                    .hasSize(5)
+                    .allSatisfy(v -> assertThat(v.message()).doesNotContainPattern("\\d{4}"));
             assertThat(result.violations()).noneMatch(v -> v.rule().equals(LoanAccountValidator.DENORMALIZED_NAME_MISMATCH)
                     || v.rule().equals(LoanAccountValidator.ORPHAN_BORROWER)
                     || v.rule().equals(LoanAccountValidator.ORPHAN_PRODUCT));

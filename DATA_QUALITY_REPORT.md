@@ -160,7 +160,7 @@ All other columns are optional.
 | `ACTIVE_BUT_DELINQUENT` | WARNING | `LN_STAT_CD` = ACT with `LN_DLQ_DAYS` > 0 |
 | `ESCROW_WITHOUT_ESCROW_PAYMENTS` | WARNING | `LN_ESCROW_BAL` > 0 but no payment for the loan has escrow > 0 |
 | `DENORMALIZED_NAME_MISMATCH` | WARNING | Embedded `BORR_FST_NM` / `BORR_LST_NM` ≠ borrower master (case-insensitive, trimmed) |
-| `SSN_LAST4_MATCHES_PHONE` | WARNING | `BORR_SSN_LST4` equals the last 4 digits of the borrower's phone (synthetic/derived SSN data) |
+| `SSN_LAST4_MATCHES_PHONE` | WARNING | `BORR_SSN_LST4` equals the last 4 digits of the borrower's phone (synthetic/derived SSN data). The message does not include either value |
 
 ### CDW_PMT_HIST — `PaymentValidator`
 
