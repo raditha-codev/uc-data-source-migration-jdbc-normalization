@@ -32,7 +32,7 @@ Legacy*Repository (Spring Data JPA)
 | `GET /api/loans/{id}` | `LoanSummaryDto` | 404 + error body for unknown IDs |
 | `GET /api/borrowers` | `BorrowerDto[]` | `loans` is serialized as `null` (not omitted) |
 | `GET /api/borrowers/{id}` | `BorrowerDto` with `loans[]` | 404 + error body for unknown IDs |
-| `GET /api/payments/loan/{loanId}` | `PaymentDto[]` | Unknown loan → `200 []` (also at `/api/loans/{id}/payments`) |
+| `GET /api/payments/loan/{loanId}` | `PaymentDto[]` | Payments are looked up by `LN_ACCT_NBR` only; the loan table is not checked. A loan ID with no payment rows → `200 []`, and orphan payments for an ID missing from `CDW_LN_ACCT` are still returned. Same as `/api/loans/{id}/payments` |
 | `GET /api/data-quality/report` | `DataQualityReport` | |
 
 404 error body (`ErrorResponse`):
