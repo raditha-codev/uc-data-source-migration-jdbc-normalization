@@ -454,6 +454,16 @@ class DataQualityValidationTest {
         }
 
         @Test
+        void unparseableLateFeeIsNotReportedAsMissingFee() {
+            LegacyPayment p = payment("P-1");
+            p.setReceivedDate("12/20/2025");
+            p.setLateFee("4,7.50");
+            TableValidationResult result = run(List.of(loan("LN-1")), p);
+            assertThat(rules(result)).contains(RecordChecker.INVALID_AMOUNT)
+                    .doesNotContain(PaymentValidator.LATE_RECEIPT_WITHOUT_FEE);
+        }
+
+        @Test
         void negativeAmountsFlaggedExceptOnReversals() {
             LegacyPayment negative = payment("P-1");
             negative.setTotalAmount("(1,000.00)");

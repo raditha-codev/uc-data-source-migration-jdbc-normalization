@@ -152,7 +152,7 @@ public class PaymentValidator implements ValidationRule {
             }
         }
 
-        if (paymentDate.isPresent() && receivedDate.isPresent()) {
+        if (paymentDate.isPresent() && receivedDate.isPresent() && parsedOrAbsent(p.getLateFee(), lateFee)) {
             checkTiming(p, paymentDate.get(), receivedDate.get(), lateFee.orElse(BigDecimal.ZERO), c);
         }
     }
