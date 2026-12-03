@@ -49,7 +49,8 @@ class LoanPaymentHistoryApiTest {
     @Test
     void paymentHistoryTableIsIndexedByLoanAccount() {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEX_COLUMNS"
-                + " WHERE TABLE_NAME = 'CDW_PMT_HIST' AND COLUMN_NAME = 'LN_ACCT_NBR'", Integer.class);
+                + " WHERE TABLE_NAME = 'CDW_PMT_HIST' AND COLUMN_NAME = 'LN_ACCT_NBR' AND ORDINAL_POSITION = 1",
+                Integer.class);
         assertThat(count).isEqualTo(1);
     }
 
