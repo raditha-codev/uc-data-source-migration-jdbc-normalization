@@ -148,7 +148,7 @@ public class LoanService {
         boolean filterByDate = fromDate != null || toDate != null;
         List<DatedPayment> filtered = paymentRepository.findByLoanAccountNumber(loanAccountNumber).stream()
                 .filter(p -> typeCode == null || (p.getTypeCode() != null
-                        && typeCode.equals(p.getTypeCode().trim().toUpperCase(Locale.ROOT))))
+                        && typeCode.equals(FieldChecks.normalizeCode(p.getTypeCode()))))
                 .map(p -> new DatedPayment(p, FieldChecks.parseDate(p.getPaymentDate()).orElse(null)))
                 .filter(d -> !filterByDate || (d.date() != null
                         && (fromDate == null || !d.date().isBefore(fromDate))
@@ -234,11 +234,13 @@ public class LoanService {
     }
 
     /**
-     * Parse legacy amount strings like "285,000" or "1,487.02" into BigDecimal.
+     * Parse legacy amount strings like "285,000", "1,487.02" or the reversal form "(1,000.00)" into BigDecimal.
+     * Values {@link FieldChecks#parseAmount} rejects fall back to stripping commas.
      */
     private BigDecimal parseLegacyAmount(String amount) {
         if (amount == null || amount.isBlank()) return BigDecimal.ZERO;
-        return new BigDecimal(amount.replace(",", ""));
+        return FieldChecks.parseAmount(amount)
+                .orElseGet(() -> new BigDecimal(amount.trim().replace(",", "")));
     }
 
     private BigDecimal parseLegacyDecimal(String value) {
@@ -253,7 +255,7 @@ public class LoanService {
 
     private String expandStatusCode(String code) {
         if (code == null) return "Unknown";
-        return switch (code) {
+        return switch (FieldChecks.normalizeCode(code)) {
             case "ACT" -> "Active";
             case "CLO" -> "Closed";
             case "DFT" -> "Default";
@@ -264,7 +266,7 @@ public class LoanService {
 
     private String expandPropertyType(String code) {
         if (code == null) return "Unknown";
-        return switch (code) {
+        return switch (FieldChecks.normalizeCode(code)) {
             case "SFR" -> "Single Family Residence";
             case "CND" -> "Condominium";
             case "MFR" -> "Multi-Family Residence";
@@ -275,12 +277,12 @@ public class LoanService {
 
     private String expandPaymentType(String code) {
         if (code == null) return "Unknown";
-        return PAYMENT_TYPES.getOrDefault(code, code);
+        return PAYMENT_TYPES.getOrDefault(FieldChecks.normalizeCode(code), code);
     }
 
     private String expandPaymentStatus(String code) {
         if (code == null) return "Unknown";
-        return switch (code) {
+        return switch (FieldChecks.normalizeCode(code)) {
             case "PST" -> "Posted";
             case "REV" -> "Reversed";
             case "NSF" -> "Non-Sufficient Funds";
