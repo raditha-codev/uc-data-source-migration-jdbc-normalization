@@ -3,11 +3,14 @@ package com.workshop.loanservice;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 class FlywayMigrationTest {
@@ -42,5 +45,28 @@ class FlywayMigrationTest {
 
             assertThat(columns).as(table).contains("CREATED_AT", "UPDATED_AT", "CREATED_BY");
         }
+    }
+
+    @Test
+    @Transactional
+    void paymentHistoryRequiresPaymentFromSameLoan() {
+        jdbcTemplate.update("INSERT INTO borrowers (id, external_id, first_name, last_name) VALUES (1, 'B1', 'Ann', 'Lee')");
+        jdbcTemplate.update("INSERT INTO loan_products (id, code, name, type, term_months, rate_type) "
+                + "VALUES (1, 'P1', 'Fixed 30', 'FXD', 360, 'FIXED')");
+        for (long loanId : new long[] {1, 2}) {
+            jdbcTemplate.update("INSERT INTO loan_accounts (id, account_number, borrower_id, product_id, original_amount, "
+                    + "current_balance, interest_rate, term_months, monthly_payment, origination_date, maturity_date) "
+                    + "VALUES (?, ?, 1, 1, 1000, 1000, 5.000, 12, 90, DATE '2024-01-01', DATE '2025-01-01')",
+                    loanId, "LN-" + loanId);
+        }
+        jdbcTemplate.update("INSERT INTO payments (id, loan_account_id, payment_date, total_amount, type, status) "
+                + "VALUES (10, 1, DATE '2024-02-01', 90, 'REGULAR', 'POSTED')");
+
+        String insertEvent = "INSERT INTO loan_payment_history (loan_account_id, payment_id, event_type) VALUES (?, ?, ?)";
+        jdbcTemplate.update(insertEvent, 1L, 10L, "POSTED");
+        jdbcTemplate.update(insertEvent, 2L, null, "SCHEDULED");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(insertEvent, 2L, 10L, "POSTED"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }
