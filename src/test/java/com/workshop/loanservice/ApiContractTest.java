@@ -43,6 +43,7 @@ class ApiContractTest {
             "creditScore", "employmentStatus", "loans");
     private static final Set<String> PAYMENT_FIELDS = Set.of("paymentId", "loanAccountNumber", "paymentDate",
             "totalAmount", "principalAmount", "interestAmount", "escrowAmount", "lateFee", "type", "status");
+    private static final Set<String> PAGE_FIELDS = Set.of("content", "page", "size", "totalElements", "totalPages");
     private static final Set<String> ERROR_FIELDS = Set.of("status", "error", "message", "path");
 
     /** Strict mapper: any field the DTO does not declare fails deserialization. */
@@ -161,23 +162,34 @@ class ApiContractTest {
     }
 
     @Test
-    void legacyPaymentsRouteReturnsSameBodyAsDocumentedRoute() throws Exception {
+    void loanPaymentsRouteWrapsSamePaymentsInPage() throws Exception {
         String documented = mvc.perform(get("/api/payments/loan/LN-2019-00142"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        mvc.perform(get("/api/loans/LN-2019-00142/payments"))
+        String body = mvc.perform(get("/api/loans/LN-2019-00142/payments"))
                 .andExpect(status().isOk())
-                .andExpect(content().json(documented, true));
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(1))
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode page = STRICT.readTree(body);
+        assertThat(fieldNames(page)).isEqualTo(PAGE_FIELDS);
+        assertThat(page.get("content")).isEqualTo(STRICT.readTree(documented));
     }
 
     @Test
-    void paymentsForNonexistentLoanReturnEmptyArray() throws Exception {
+    void paymentsForNonexistentLoan() throws Exception {
         mvc.perform(get("/api/payments/loan/LN-0000-00000"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$", hasSize(0)));
-        mvc.perform(get("/api/loans/LN-0000-00000/payments"))
-                .andExpect(status().isOk())
-                .andExpect(content().json("[]", true));
+        String body = mvc.perform(get("/api/loans/LN-0000-00000/payments"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Loan not found: LN-0000-00000"))
+                .andExpect(jsonPath("$.path").value("/api/loans/LN-0000-00000/payments"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(fieldNames(STRICT.readTree(body))).isEqualTo(ERROR_FIELDS);
     }
 
     @Test

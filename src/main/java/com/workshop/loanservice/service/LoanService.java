@@ -2,21 +2,29 @@ package com.workshop.loanservice.service;
 
 import com.workshop.loanservice.dto.BorrowerDto;
 import com.workshop.loanservice.dto.LoanSummaryDto;
+import com.workshop.loanservice.dto.PagedResponse;
 import com.workshop.loanservice.dto.PaymentDto;
 import com.workshop.loanservice.entity.LegacyBorrower;
 import com.workshop.loanservice.entity.LegacyLoanAccount;
 import com.workshop.loanservice.entity.LegacyLoanProduct;
 import com.workshop.loanservice.entity.LegacyPayment;
+import com.workshop.loanservice.exception.InvalidRequestException;
 import com.workshop.loanservice.exception.ResourceNotFoundException;
 import com.workshop.loanservice.repository.LegacyBorrowerRepository;
 import com.workshop.loanservice.repository.LegacyLoanAccountRepository;
 import com.workshop.loanservice.repository.LegacyLoanProductRepository;
 import com.workshop.loanservice.repository.LegacyPaymentRepository;
+import com.workshop.loanservice.validation.FieldChecks;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -30,6 +38,27 @@ import java.util.stream.Collectors;
  */
 @Service
 public class LoanService {
+
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 100;
+
+    private static final Map<String, String> PAYMENT_TYPES = new LinkedHashMap<>();
+
+    static {
+        PAYMENT_TYPES.put("REG", "Regular");
+        PAYMENT_TYPES.put("EXT", "Extra");
+        PAYMENT_TYPES.put("PRT", "Partial");
+        PAYMENT_TYPES.put("PRE", "Prepayment");
+    }
+
+    /** A payment with its legacy MM/DD/YYYY date parsed once; {@code date} is null when unparseable. */
+    private record DatedPayment(LegacyPayment payment, LocalDate date) {
+    }
+
+    /** Newest first by parsed payment date; rows whose legacy date cannot be parsed sort last. */
+    private static final Comparator<DatedPayment> NEWEST_FIRST = Comparator
+            .comparing(DatedPayment::date, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(d -> d.payment().getPaymentSequenceNumber(), Comparator.reverseOrder());
 
     private final LegacyBorrowerRepository borrowerRepository;
     private final LegacyLoanAccountRepository loanAccountRepository;
@@ -93,6 +122,63 @@ public class LoanService {
                 .stream()
                 .map(this::toPaymentDto)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Paginated payment history for an existing loan, filtered by an inclusive payment-date range and
+     * payment type. Legacy dates are MM/DD/YYYY strings, so filtering and ordering happen after parsing
+     * here rather than in SQL; when dates are filtered, rows with unparseable dates are excluded.
+     */
+    public PagedResponse<PaymentDto> getPaymentHistory(String loanAccountNumber, LocalDate fromDate,
+                                                       LocalDate toDate, String type, int page, int size) {
+        if (page < 0) {
+            throw new InvalidRequestException("page must be >= 0");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new InvalidRequestException("size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new InvalidRequestException("fromDate must not be after toDate");
+        }
+        String typeCode = type == null || type.isBlank() ? null : resolvePaymentTypeCode(type);
+        if (!loanAccountRepository.existsById(loanAccountNumber)) {
+            throw new ResourceNotFoundException("Loan not found: " + loanAccountNumber);
+        }
+
+        boolean filterByDate = fromDate != null || toDate != null;
+        List<DatedPayment> filtered = paymentRepository.findByLoanAccountNumber(loanAccountNumber).stream()
+                .filter(p -> typeCode == null || (p.getTypeCode() != null
+                        && typeCode.equals(p.getTypeCode().trim().toUpperCase(Locale.ROOT))))
+                .map(p -> new DatedPayment(p, FieldChecks.parseDate(p.getPaymentDate()).orElse(null)))
+                .filter(d -> !filterByDate || (d.date() != null
+                        && (fromDate == null || !d.date().isBefore(fromDate))
+                        && (toDate == null || !d.date().isAfter(toDate))))
+                .sorted(NEWEST_FIRST)
+                .toList();
+
+        long offset = (long) page * size;
+        List<PaymentDto> content = filtered.stream()
+                .skip(offset)
+                .limit(size)
+                .map(d -> toPaymentDto(d.payment()))
+                .toList();
+        int totalPages = (int) ((filtered.size() + (long) size - 1) / size);
+        return new PagedResponse<>(content, page, size, filtered.size(), totalPages);
+    }
+
+    private String resolvePaymentTypeCode(String type) {
+        String value = type.trim();
+        String code = value.toUpperCase(Locale.ROOT);
+        if (PAYMENT_TYPES.containsKey(code)) {
+            return code;
+        }
+        Optional<String> byName = PAYMENT_TYPES.entrySet().stream()
+                .filter(e -> e.getValue().equalsIgnoreCase(value))
+                .map(Map.Entry::getKey)
+                .findFirst();
+        return byName.orElseThrow(() -> new InvalidRequestException(
+                "Unknown payment type '" + type + "'; expected one of " + PAYMENT_TYPES.keySet()
+                        + " or " + PAYMENT_TYPES.values()));
     }
 
     // =========================================================================
@@ -189,13 +275,7 @@ public class LoanService {
 
     private String expandPaymentType(String code) {
         if (code == null) return "Unknown";
-        return switch (code) {
-            case "REG" -> "Regular";
-            case "EXT" -> "Extra";
-            case "PRT" -> "Partial";
-            case "PRE" -> "Prepayment";
-            default -> code;
-        };
+        return PAYMENT_TYPES.getOrDefault(code, code);
     }
 
     private String expandPaymentStatus(String code) {

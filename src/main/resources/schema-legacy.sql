@@ -97,3 +97,6 @@ CREATE TABLE CDW_PMT_HIST (
     PMT_CRET_DT     VARCHAR(10),
     PMT_UPDT_DT     VARCHAR(10)
 );
+
+-- Supports per-loan payment lookups (GET /api/loans/{id}/payments, /api/payments/loan/{loanId})
+CREATE INDEX IDX_PMT_HIST_LN_ACCT ON CDW_PMT_HIST(LN_ACCT_NBR);
