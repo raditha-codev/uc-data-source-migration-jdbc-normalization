@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -52,11 +51,14 @@ public class LoanService {
         PAYMENT_TYPES.put("PRE", "Prepayment");
     }
 
+    /** A payment with its legacy MM/DD/YYYY date parsed once; {@code date} is null when unparseable. */
+    private record DatedPayment(LegacyPayment payment, LocalDate date) {
+    }
+
     /** Newest first by parsed payment date; rows whose legacy date cannot be parsed sort last. */
-    private static final Comparator<LegacyPayment> NEWEST_FIRST = Comparator
-            .comparing((LegacyPayment p) -> FieldChecks.parseDate(p.getPaymentDate()).orElse(null),
-                    Comparator.nullsLast(Comparator.reverseOrder()))
-            .thenComparing(LegacyPayment::getPaymentSequenceNumber, Comparator.reverseOrder());
+    private static final Comparator<DatedPayment> NEWEST_FIRST = Comparator
+            .comparing(DatedPayment::date, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(d -> d.payment().getPaymentSequenceNumber(), Comparator.reverseOrder());
 
     private final LegacyBorrowerRepository borrowerRepository;
     private final LegacyLoanAccountRepository loanAccountRepository;
@@ -143,16 +145,14 @@ public class LoanService {
             throw new ResourceNotFoundException("Loan not found: " + loanAccountNumber);
         }
 
-        Predicate<LegacyPayment> matches = p -> typeCode == null
-                || (p.getTypeCode() != null && typeCode.equals(p.getTypeCode().trim().toUpperCase(Locale.ROOT)));
-        if (fromDate != null || toDate != null) {
-            matches = matches.and(p -> FieldChecks.parseDate(p.getPaymentDate())
-                    .filter(d -> fromDate == null || !d.isBefore(fromDate))
-                    .filter(d -> toDate == null || !d.isAfter(toDate))
-                    .isPresent());
-        }
-        List<LegacyPayment> filtered = paymentRepository.findByLoanAccountNumber(loanAccountNumber).stream()
-                .filter(matches)
+        boolean filterByDate = fromDate != null || toDate != null;
+        List<DatedPayment> filtered = paymentRepository.findByLoanAccountNumber(loanAccountNumber).stream()
+                .filter(p -> typeCode == null || (p.getTypeCode() != null
+                        && typeCode.equals(p.getTypeCode().trim().toUpperCase(Locale.ROOT))))
+                .map(p -> new DatedPayment(p, FieldChecks.parseDate(p.getPaymentDate()).orElse(null)))
+                .filter(d -> !filterByDate || (d.date() != null
+                        && (fromDate == null || !d.date().isBefore(fromDate))
+                        && (toDate == null || !d.date().isAfter(toDate))))
                 .sorted(NEWEST_FIRST)
                 .toList();
 
@@ -160,7 +160,7 @@ public class LoanService {
         List<PaymentDto> content = filtered.stream()
                 .skip(offset)
                 .limit(size)
-                .map(this::toPaymentDto)
+                .map(d -> toPaymentDto(d.payment()))
                 .toList();
         int totalPages = (int) ((filtered.size() + (long) size - 1) / size);
         return new PagedResponse<>(content, page, size, filtered.size(), totalPages);
