@@ -56,6 +56,10 @@ The app runs on `http://localhost:8080` with endpoints:
 - `GET /api/borrowers` — List borrowers
 - `GET /api/borrowers/{id}` — Get borrower with loans
 - `GET /api/payments/loan/{loanId}` — Payment history for a loan
+- `GET /api/loans/{id}/payments` — Paginated payment history for a loan, filterable by date range and payment type
+  - Query params: `fromDate`, `toDate` (inclusive, `yyyy-MM-dd`), `type` (`REG`/`EXT`/`PRT`/`PRE` or `Regular`/`Extra`/`Partial`/`Prepayment`, case-insensitive), `page` (zero-based, default `0`), `size` (1–100, default `20`)
+  - Returns `{"content": [PaymentDto…], "page", "size", "totalElements", "totalPages"}`, newest payment first
+  - `404` if the loan does not exist; `400` for malformed dates, `fromDate` after `toDate`, unknown `type`, or out-of-range `page`/`size`
 
 ## Tech Stack
 
