@@ -148,7 +148,7 @@ public class LoanService {
         boolean filterByDate = fromDate != null || toDate != null;
         List<DatedPayment> filtered = paymentRepository.findByLoanAccountNumber(loanAccountNumber).stream()
                 .filter(p -> typeCode == null || (p.getTypeCode() != null
-                        && typeCode.equals(canonicalCode(p.getTypeCode()))))
+                        && typeCode.equals(FieldChecks.normalizeCode(p.getTypeCode()))))
                 .map(p -> new DatedPayment(p, FieldChecks.parseDate(p.getPaymentDate()).orElse(null)))
                 .filter(d -> !filterByDate || (d.date() != null
                         && (fromDate == null || !d.date().isBefore(fromDate))
@@ -243,11 +243,6 @@ public class LoanService {
                 .orElseGet(() -> new BigDecimal(amount.trim().replace(",", "")));
     }
 
-    /** Legacy codes may carry padding or lowercase ("reg ", " pst"); match them like their canonical form. */
-    private static String canonicalCode(String code) {
-        return code.trim().toUpperCase(Locale.ROOT);
-    }
-
     private BigDecimal parseLegacyDecimal(String value) {
         if (value == null || value.isBlank()) return BigDecimal.ZERO;
         return new BigDecimal(value.trim());
@@ -260,7 +255,7 @@ public class LoanService {
 
     private String expandStatusCode(String code) {
         if (code == null) return "Unknown";
-        return switch (canonicalCode(code)) {
+        return switch (FieldChecks.normalizeCode(code)) {
             case "ACT" -> "Active";
             case "CLO" -> "Closed";
             case "DFT" -> "Default";
@@ -271,7 +266,7 @@ public class LoanService {
 
     private String expandPropertyType(String code) {
         if (code == null) return "Unknown";
-        return switch (canonicalCode(code)) {
+        return switch (FieldChecks.normalizeCode(code)) {
             case "SFR" -> "Single Family Residence";
             case "CND" -> "Condominium";
             case "MFR" -> "Multi-Family Residence";
@@ -282,12 +277,12 @@ public class LoanService {
 
     private String expandPaymentType(String code) {
         if (code == null) return "Unknown";
-        return PAYMENT_TYPES.getOrDefault(canonicalCode(code), code);
+        return PAYMENT_TYPES.getOrDefault(FieldChecks.normalizeCode(code), code);
     }
 
     private String expandPaymentStatus(String code) {
         if (code == null) return "Unknown";
-        return switch (canonicalCode(code)) {
+        return switch (FieldChecks.normalizeCode(code)) {
             case "PST" -> "Posted";
             case "REV" -> "Reversed";
             case "NSF" -> "Non-Sufficient Funds";
