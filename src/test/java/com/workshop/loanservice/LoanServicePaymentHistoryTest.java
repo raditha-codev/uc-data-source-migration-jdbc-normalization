@@ -42,23 +42,25 @@ class LoanServicePaymentHistoryTest {
                 payment("P-3", "", "REG"),
                 payment("P-4", "02/01/2025", "PRT"),
                 payment("P-5", "02/01/2025", "REG"),
-                payment("P-6", "01/01/2026", "PRE")));
+                payment("P-6", "01/01/2026", "PRE"),
+                payment("P-7", "03/01/2025", " ext "),
+                payment("P-8", "03/02/2025", null)));
     }
 
     @Test
     void sortsByParsedDateNotLegacyStringWithTiesByIdAndBlankDatesLast() {
         assertThat(ids(service.getPaymentHistory(LOAN, null, null, null, 0, 20)))
-                .containsExactly("P-6", "P-1", "P-5", "P-4", "P-2", "P-3");
+                .containsExactly("P-6", "P-1", "P-8", "P-7", "P-5", "P-4", "P-2", "P-3");
     }
 
     @Test
     void computesPageMetadata() {
-        PagedResponse<PaymentDto> page = service.getPaymentHistory(LOAN, null, null, null, 1, 4);
-        assertThat(ids(page)).containsExactly("P-2", "P-3");
+        PagedResponse<PaymentDto> page = service.getPaymentHistory(LOAN, null, null, null, 1, 3);
+        assertThat(ids(page)).containsExactly("P-7", "P-5", "P-4");
         assertThat(page.page()).isEqualTo(1);
-        assertThat(page.size()).isEqualTo(4);
-        assertThat(page.totalElements()).isEqualTo(6);
-        assertThat(page.totalPages()).isEqualTo(2);
+        assertThat(page.size()).isEqualTo(3);
+        assertThat(page.totalElements()).isEqualTo(8);
+        assertThat(page.totalPages()).isEqualTo(3);
     }
 
     @Test
@@ -71,7 +73,7 @@ class LoanServicePaymentHistoryTest {
     @Test
     void dateBoundsAreInclusive() {
         assertThat(ids(service.getPaymentHistory(LOAN, LocalDate.of(2025, 2, 1), LocalDate.of(2025, 11, 15),
-                null, 0, 20))).containsExactly("P-1", "P-5", "P-4");
+                null, 0, 20))).containsExactly("P-1", "P-8", "P-7", "P-5", "P-4");
     }
 
     @Test
@@ -88,7 +90,13 @@ class LoanServicePaymentHistoryTest {
 
     @Test
     void blankTypeMeansNoTypeFilter() {
-        assertThat(service.getPaymentHistory(LOAN, null, null, " ", 0, 20).totalElements()).isEqualTo(6);
+        assertThat(service.getPaymentHistory(LOAN, null, null, " ", 0, 20).totalElements()).isEqualTo(8);
+    }
+
+    @Test
+    void typeFilterMatchesNonCanonicalStoredCodesAndSkipsNullCodes() {
+        assertThat(ids(service.getPaymentHistory(LOAN, null, null, "Extra", 0, 20)))
+                .containsExactly("P-7", "P-2");
     }
 
     @Test

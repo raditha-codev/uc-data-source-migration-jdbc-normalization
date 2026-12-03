@@ -143,7 +143,8 @@ public class LoanService {
             throw new ResourceNotFoundException("Loan not found: " + loanAccountNumber);
         }
 
-        Predicate<LegacyPayment> matches = p -> typeCode == null || typeCode.equals(p.getTypeCode());
+        Predicate<LegacyPayment> matches = p -> typeCode == null
+                || (p.getTypeCode() != null && typeCode.equals(p.getTypeCode().trim().toUpperCase(Locale.ROOT)));
         if (fromDate != null || toDate != null) {
             matches = matches.and(p -> FieldChecks.parseDate(p.getPaymentDate())
                     .filter(d -> fromDate == null || !d.isBefore(fromDate))
