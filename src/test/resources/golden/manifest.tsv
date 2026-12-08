@@ -1,0 +1,19 @@
+# path<TAB>HTTP status<TAB>body file; captured from the legacy-table implementation before the modern-schema switch
+/api/loans	200	api_loans.json
+/api/loans/LN-2019-00142	200	api_loans_LN-2019-00142.json
+/api/loans/LN-0000-00000	404	api_loans_LN-0000-00000.json
+/api/borrowers	200	api_borrowers.json
+/api/borrowers/B-10001	200	api_borrowers_B-10001.json
+/api/borrowers/B-10005	200	api_borrowers_B-10005.json
+/api/borrowers/B-99999	404	api_borrowers_B-99999.json
+/api/payments/loan/LN-2019-00142	200	api_payments_loan_LN-2019-00142.json
+/api/payments/loan/LN-2018-00089	200	api_payments_loan_LN-2018-00089.json
+/api/payments/loan/LN-0000-00000	200	api_payments_loan_LN-0000-00000.json
+/api/loans/LN-2019-00142/payments	200	api_loans_LN-2019-00142_payments.json
+/api/loans/LN-2020-00398/payments?page=1&size=1	200	api_loans_LN-2020-00398_payments_page_1_size_1.json
+/api/loans/LN-2018-00089/payments?type=reg&fromDate=2025-11-15	200	api_loans_LN-2018-00089_payments_type_reg_fromDate_2025-11-15.json
+/api/loans/LN-2018-00089/payments?type=Regular&toDate=2025-11-30	200	api_loans_LN-2018-00089_payments_type_Regular_toDate_2025-11-30.json
+/api/loans/LN-2018-00089/payments?type=BOGUS	400	api_loans_LN-2018-00089_payments_type_BOGUS.json
+/api/loans/LN-0000-00000/payments	404	api_loans_LN-0000-00000_payments.json
+/api/loans/LN-2019-00142/payments?size=0	400	api_loans_LN-2019-00142_payments_size_0.json
+/api/data-quality/report	200	api_data-quality_report.json

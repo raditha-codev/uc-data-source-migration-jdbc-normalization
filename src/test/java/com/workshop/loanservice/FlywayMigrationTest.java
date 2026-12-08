@@ -24,7 +24,7 @@ class FlywayMigrationTest {
                 "SELECT \"version\" FROM \"flyway_schema_history\" WHERE \"success\" AND \"version\" IS NOT NULL "
                         + "ORDER BY \"installed_rank\"", String.class);
 
-        assertThat(applied).containsExactly("1", "2", "3");
+        assertThat(applied).containsExactly("1", "2", "3", "4");
     }
 
     @Test
@@ -48,25 +48,32 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void paymentsKeepUniqueLegacySequenceNumber() {
+        List<String> columns = jdbcTemplate.queryForList(
+                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'PAYMENTS'", String.class);
+        assertThat(columns).contains("LEGACY_SEQ_NBR");
+    }
+
+    @Test
     @Transactional
     void paymentHistoryRequiresPaymentFromSameLoan() {
-        jdbcTemplate.update("INSERT INTO borrowers (id, external_id, first_name, last_name) VALUES (1, 'B1', 'Ann', 'Lee')");
+        jdbcTemplate.update("INSERT INTO borrowers (id, external_id, first_name, last_name) VALUES (1001, 'B1', 'Ann', 'Lee')");
         jdbcTemplate.update("INSERT INTO loan_products (id, code, name, type, term_months, rate_type) "
-                + "VALUES (1, 'P1', 'Fixed 30', 'FXD', 360, 'FIXED')");
-        for (long loanId : new long[] {1, 2}) {
+                + "VALUES (1001, 'P1', 'Fixed 30', 'FXD', 360, 'FIXED')");
+        for (long loanId : new long[] {1001, 1002}) {
             jdbcTemplate.update("INSERT INTO loan_accounts (id, account_number, borrower_id, product_id, original_amount, "
                     + "current_balance, interest_rate, term_months, monthly_payment, origination_date, maturity_date) "
-                    + "VALUES (?, ?, 1, 1, 1000, 1000, 5.000, 12, 90, DATE '2024-01-01', DATE '2025-01-01')",
+                    + "VALUES (?, ?, 1001, 1001, 1000, 1000, 5.000, 12, 90, DATE '2024-01-01', DATE '2025-01-01')",
                     loanId, "LN-" + loanId);
         }
         jdbcTemplate.update("INSERT INTO payments (id, loan_account_id, payment_date, total_amount, type, status) "
-                + "VALUES (10, 1, DATE '2024-02-01', 90, 'REGULAR', 'POSTED')");
+                + "VALUES (1010, 1001, DATE '2024-02-01', 90, 'REGULAR', 'POSTED')");
 
         String insertEvent = "INSERT INTO loan_payment_history (loan_account_id, payment_id, event_type) VALUES (?, ?, ?)";
-        jdbcTemplate.update(insertEvent, 1L, 10L, "POSTED");
-        jdbcTemplate.update(insertEvent, 2L, null, "SCHEDULED");
+        jdbcTemplate.update(insertEvent, 1001L, 1010L, "POSTED");
+        jdbcTemplate.update(insertEvent, 1002L, null, "SCHEDULED");
 
-        assertThatThrownBy(() -> jdbcTemplate.update(insertEvent, 2L, 10L, "POSTED"))
+        assertThatThrownBy(() -> jdbcTemplate.update(insertEvent, 1002L, 1010L, "POSTED"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 }
