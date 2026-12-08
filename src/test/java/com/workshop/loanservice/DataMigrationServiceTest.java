@@ -119,14 +119,16 @@ class DataMigrationServiceTest {
                 "'LN-COMMARATE', 'B-OK', 'INACTIVE', '1,000', '1,000', '5,250', '12', '90', '01/01/2024', '01/01/2025', 'ACT', NULL, NULL",
                 "'LN-BIGLTV', 'B-OK', 'INACTIVE', '1,000', '1,000', '5.250', '12', '90', '01/01/2024', '01/01/2025', 'ACT', '1000.00', NULL",
                 "'LN-BADPROP', 'B-OK', 'INACTIVE', '1,000', '1,000', '5.250', '12', '90', '01/01/2024', '01/01/2025', 'ACT', NULL, 'XXX'",
-                "'LN-BADSTAT', 'B-OK', 'INACTIVE', '1,000', '1,000', '5.250', '12', '90', '01/01/2024', '01/01/2025', 'ZZZ', NULL, NULL");
+                "'LN-BADSTAT', 'B-OK', 'INACTIVE', '1,000', '1,000', '5.250', '12', '90', '01/01/2024', '01/01/2025', 'ZZZ', NULL, NULL",
+                "'LN-PADDED', 'B-OK ', 'INACTIVE', '1,000', '1,000', '5.250', '12', '90', '01/01/2024', '01/01/2025', 'ACT', NULL, NULL");
         String pmtCols = "PMT_SEQ_NBR, LN_ACCT_NBR, PMT_DT, PMT_AMT, PMT_LATE_FEE, PMT_TYP_CD, PMT_STAT_CD";
         legacy("CDW_PMT_HIST", pmtCols,
                 "'PMT-OK', 'LN-OK', '02/01/2024', '(1,000.00)', NULL, ' reg', 'rev '",
                 "'PMT-BADDATE', 'LN-OK', '13/45/2025', '90.00', NULL, 'REG', 'PST'",
                 "'PMT-ORPHAN', 'LN-NONE', '02/01/2024', '90.00', NULL, 'REG', 'PST'",
                 "'PMT-BADTYPE', 'LN-OK', '02/01/2024', '90.00', NULL, 'RFD', 'PST'",
-                "'PMT-BADAMT', 'LN-OK', '02/01/2024', '1,23,456.00', NULL, 'REG', 'PST'");
+                "'PMT-BADAMT', 'LN-OK', '02/01/2024', '1,23,456.00', NULL, 'REG', 'PST'",
+                "'PMT-PADDED', ' LN-OK', '02/01/2024', '90.00', NULL, 'REG', 'PST'");
 
         MigrationSummary summary = migration.migrate();
 
@@ -134,8 +136,8 @@ class DataMigrationServiceTest {
         assertThat(summary.tables()).containsExactly(
                 new TableResult("CDW_BORR_MSTR", "borrowers", 6, 3),
                 new TableResult("CDW_LN_PROD", "loan_products", 8, 1),
-                new TableResult("CDW_LN_ACCT", "loan_accounts", 6, 7),
-                new TableResult("CDW_PMT_HIST", "payments", 11, 4));
+                new TableResult("CDW_LN_ACCT", "loan_accounts", 6, 8),
+                new TableResult("CDW_PMT_HIST", "payments", 11, 5));
         assertThat(borrowers.findByExternalId("B-BADSTAT")).isEmpty();
         assertThat(borrowers.findByExternalId("B-OK").orElseThrow())
                 .satisfies(b -> assertThat(b.getFirstName()).isEqualTo("Dee"))
@@ -150,6 +152,7 @@ class DataMigrationServiceTest {
         assertThat(ok.getDelinquencyDays()).isZero();
         assertThat(accounts.existsByAccountNumber("LN-BIGRATE")).isFalse();
         assertThat(accounts.existsByAccountNumber("LN-COMMARATE")).isFalse();
+        assertThat(accounts.existsByAccountNumber("LN-PADDED")).as("padded FK is not trimmed onto B-OK").isFalse();
 
         assertThat(payments.findByLoanAccountId(ok.getId())).singleElement().satisfies(p -> {
             assertThat(p.getLegacySeqNbr()).isEqualTo("PMT-OK");

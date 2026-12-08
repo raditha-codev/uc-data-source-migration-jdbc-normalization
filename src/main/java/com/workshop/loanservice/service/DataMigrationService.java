@@ -107,7 +107,7 @@ public class DataMigrationService {
         for (LegacyBorrower legacy : legacyBorrowers.findAll()) {
             Row row = new Row();
             Borrower b = new Borrower();
-            b.setExternalId(row.required("BORR_ID", legacy.getBorrowerId()));
+            b.setExternalId(row.key("BORR_ID", legacy.getBorrowerId()));
             b.setFirstName(row.required("BORR_FST_NM", legacy.getFirstName()));
             b.setLastName(row.required("BORR_LST_NM", legacy.getLastName()));
             b.setMiddleInitial(FieldChecks.trimToNull(legacy.getMiddleInitial()));
@@ -145,7 +145,7 @@ public class DataMigrationService {
         for (LegacyLoanProduct legacy : legacyProducts.findAll()) {
             Row row = new Row();
             LoanProduct p = new LoanProduct();
-            p.setCode(row.required("PROD_CD", legacy.getProductCode()));
+            p.setCode(row.key("PROD_CD", legacy.getProductCode()));
             p.setName(row.required("PROD_DESC_TXT", legacy.getDescription()));
             p.setType(row.required("PROD_TYP_CD", legacy.getTypeCode()));
             p.setTermMonths(row.integer("PROD_TERM_MOS", legacy.getTermMonths(), true));
@@ -177,7 +177,7 @@ public class DataMigrationService {
         for (LegacyLoanAccount legacy : legacyAccounts.findAll()) {
             Row row = new Row();
             LoanAccount a = new LoanAccount();
-            a.setAccountNumber(row.required("LN_ACCT_NBR", legacy.getLoanAccountNumber()));
+            a.setAccountNumber(row.key("LN_ACCT_NBR", legacy.getLoanAccountNumber()));
             a.setBorrower(row.resolve("BORR_ID", legacy.getBorrowerId(), borrowersById));
             a.setProduct(row.resolve("PROD_CD", legacy.getProductCode(), productsByCode));
             a.setOriginalAmount(row.amount("LN_ORIG_AMT", legacy.getOriginalAmount(), true, 12, 2));
@@ -227,7 +227,7 @@ public class DataMigrationService {
         for (LegacyPayment legacy : legacyPayments.findAll()) {
             Row row = new Row();
             Payment p = new Payment();
-            p.setLegacySeqNbr(row.required("PMT_SEQ_NBR", legacy.getPaymentSequenceNumber()));
+            p.setLegacySeqNbr(row.key("PMT_SEQ_NBR", legacy.getPaymentSequenceNumber()));
             p.setLoanAccount(row.resolve("LN_ACCT_NBR", legacy.getLoanAccountNumber(), accountsByNumber));
             p.setPaymentDate(row.date("PMT_DT", legacy.getPaymentDate(), true));
             p.setTotalAmount(row.amount("PMT_AMT", legacy.getTotalAmount(), true, 10, 2));
@@ -338,14 +338,23 @@ public class DataMigrationService {
             return parsed.orElse(null);
         }
 
-        <T> T resolve(String column, String key, Map<String, T> migrated) {
-            String trimmed = required(column, key);
-            if (trimmed == null) {
+        /** Keys are copied and matched exactly, as the legacy PK/FK lookups did; never trimmed. */
+        String key(String column, String value) {
+            if (FieldChecks.isBlank(value)) {
+                problems.add(column + " is required");
                 return null;
             }
-            T target = migrated.get(trimmed);
+            return value;
+        }
+
+        <T> T resolve(String column, String key, Map<String, T> migrated) {
+            String exact = key(column, key);
+            if (exact == null) {
+                return null;
+            }
+            T target = migrated.get(exact);
             if (target == null) {
-                problems.add(column + " '" + trimmed + "' has no migrated parent row");
+                problems.add(column + " '" + exact + "' has no migrated parent row");
             }
             return target;
         }
