@@ -104,9 +104,11 @@ class DataMigrationServiceTest {
                 "'B-BADDOB', 'Bob', 'Ray', 'ACT', '13/45/1980'",
                 "'B-NOLAST', 'Cy', NULL, 'ACT', NULL",
                 "'B-OK', ' Dee ', 'Fox', ' ina ', NULL");
-        legacy("CDW_LN_PROD", "PROD_CD, PROD_DESC_TXT, PROD_TYP_CD, PROD_TERM_MOS, PROD_RT_TYP, PROD_STAT_CD",
-                "'BADTERM', 'Bad term', 'FXD', '3x0', 'FIXED', 'ACT'",
-                "'INACTIVE', 'Retired', 'FXD', '180', 'FIXED', 'INA'");
+        legacy("CDW_LN_PROD", "PROD_CD, PROD_DESC_TXT, PROD_TYP_CD, PROD_TERM_MOS, PROD_RT_TYP, PROD_STAT_CD, PROD_EXP_DT",
+                "'BADTERM', 'Bad term', 'FXD', '3x0', 'FIXED', 'ACT', NULL",
+                "'INACTIVE', 'Retired', 'FXD', '180', 'FIXED', 'INA', NULL",
+                "'OPENEND', 'No expiry', 'FXD', '180', 'FIXED', 'ACT', '99/99/9999'",
+                "'YEAR9999', 'No expiry', 'FXD', '180', 'FIXED', 'ACT', '12/31/9999'");
         String acctCols = "LN_ACCT_NBR, BORR_ID, PROD_CD, LN_ORIG_AMT, LN_CURR_BAL, LN_INT_RT, LN_TERM_MOS, "
                 + "LN_PMT_AMT, LN_ORIG_DT, LN_MAT_DT, LN_STAT_CD, LN_LTV_PCT, PROP_TYP_CD";
         legacy("CDW_LN_ACCT", acctCols,
@@ -131,7 +133,7 @@ class DataMigrationServiceTest {
         assertThat(summary.executed()).isTrue();
         assertThat(summary.tables()).containsExactly(
                 new TableResult("CDW_BORR_MSTR", "borrowers", 6, 3),
-                new TableResult("CDW_LN_PROD", "loan_products", 6, 1),
+                new TableResult("CDW_LN_PROD", "loan_products", 8, 1),
                 new TableResult("CDW_LN_ACCT", "loan_accounts", 6, 7),
                 new TableResult("CDW_PMT_HIST", "payments", 11, 4));
         assertThat(borrowers.findByExternalId("B-BADSTAT")).isEmpty();
@@ -139,6 +141,8 @@ class DataMigrationServiceTest {
                 .satisfies(b -> assertThat(b.getFirstName()).isEqualTo("Dee"))
                 .satisfies(b -> assertThat(b.getStatus()).isEqualTo(BorrowerStatus.INACTIVE));
         assertThat(products.findByCode("INACTIVE").orElseThrow().getActive()).isFalse();
+        assertThat(products.findByCode("OPENEND").orElseThrow().getExpirationDate()).isNull();
+        assertThat(products.findByCode("YEAR9999").orElseThrow().getExpirationDate()).isNull();
 
         LoanAccount ok = accounts.findByAccountNumber("LN-OK").orElseThrow();
         assertThat(ok.getCurrentBalance()).isEqualByComparingTo("-12.50");

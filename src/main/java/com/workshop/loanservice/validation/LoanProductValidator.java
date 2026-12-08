@@ -111,7 +111,7 @@ public class LoanProductValidator implements ValidationRule {
         return c.date("PROD_EXP_DT", raw);
     }
 
-    static boolean isSentinel(String raw) {
+    public static boolean isSentinel(String raw) {
         String text = raw.trim();
         if (SENTINEL_LITERALS.contains(text)) {
             return true;

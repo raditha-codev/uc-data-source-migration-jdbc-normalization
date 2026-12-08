@@ -22,6 +22,7 @@ import com.workshop.loanservice.repository.LoanAccountRepository;
 import com.workshop.loanservice.repository.LoanProductRepository;
 import com.workshop.loanservice.repository.PaymentRepository;
 import com.workshop.loanservice.validation.FieldChecks;
+import com.workshop.loanservice.validation.LoanProductValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -153,7 +154,8 @@ public class DataMigrationService {
             p.setMaxAmount(row.amount("PROD_MAX_AMT", legacy.getMaxAmount(), false, 12, 2));
             p.setActive(row.code("PROD_STAT_CD", legacy.getStatusCode(), DataMigrationService::productActive));
             p.setEffectiveDate(row.date("PROD_EFF_DT", legacy.getEffectiveDate(), false));
-            p.setExpirationDate(row.date("PROD_EXP_DT", legacy.getExpirationDate(), false));
+            p.setExpirationDate(openEnded(legacy.getExpirationDate())
+                    ? null : row.date("PROD_EXP_DT", legacy.getExpirationDate(), false));
             if (p.getCode() != null && migrated.containsKey(p.getCode())) {
                 row.problem("duplicate PROD_CD");
             }
@@ -252,6 +254,11 @@ public class DataMigrationService {
             migrated.put(p.getLegacySeqNbr(), payments.save(p));
         }
         results.add(new TableResult("CDW_PMT_HIST", "payments", migrated.size(), skipped));
+    }
+
+    /** "Never expires" sentinels (99/99/9999, any year-9999 date) migrate as NULL. */
+    private static boolean openEnded(String expirationDate) {
+        return !FieldChecks.isBlank(expirationDate) && LoanProductValidator.isSentinel(expirationDate);
     }
 
     private static Optional<Boolean> productActive(String code) {
