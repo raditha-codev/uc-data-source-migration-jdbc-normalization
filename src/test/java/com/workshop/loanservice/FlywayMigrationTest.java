@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,6 +53,22 @@ class FlywayMigrationTest {
         List<String> columns = jdbcTemplate.queryForList(
                 "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'PAYMENTS'", String.class);
         assertThat(columns).contains("LEGACY_SEQ_NBR");
+    }
+
+    @Test
+    @Transactional
+    void legacySequenceNumberIsUniqueButOptional() {
+        Map<String, Object> migrated = jdbcTemplate.queryForMap(
+                "SELECT loan_account_id, legacy_seq_nbr FROM payments WHERE legacy_seq_nbr IS NOT NULL LIMIT 1");
+        String insert = "INSERT INTO payments (loan_account_id, legacy_seq_nbr, payment_date, total_amount, type, status) "
+                + "VALUES (?, ?, DATE '2024-02-01', 90, 'REGULAR', 'POSTED')";
+        Object loanId = migrated.get("LOAN_ACCOUNT_ID");
+
+        jdbcTemplate.update(insert, loanId, null);
+        jdbcTemplate.update(insert, loanId, null);
+
+        assertThatThrownBy(() -> jdbcTemplate.update(insert, loanId, migrated.get("LEGACY_SEQ_NBR")))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
