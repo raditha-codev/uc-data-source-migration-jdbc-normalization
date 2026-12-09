@@ -21,20 +21,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * GET /api/loans/{id}/payments against the seed data plus extra rows for LN-2019-00142
- * (rolled back after each test so other suites keep the seed counts).
+ * GET /api/loans/{id}/payments against the migrated seed data plus extra modern rows for LN-2019-00142
+ * (rolled back after each test so other suites keep the seed counts). Legacy rows with unparseable
+ * dates or orphan loan numbers never reach the modern tables; see {@link DataMigrationServiceTest}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @AutoConfigureTestDatabase
 @Transactional
 @Sql(statements = {
-        "INSERT INTO CDW_PMT_HIST VALUES ('PMT-2024060001', 'LN-2019-00142', '06/15/2024', '5,000.00', '5,000.00', '0.00', '0.00', '0.00', 'PRE', 'PST', '06/14/2024', '06/15/2024', '06/15/2024', '06/15/2024')",
-        "INSERT INTO CDW_PMT_HIST VALUES ('PMT-2025010001', 'LN-2019-00142', '01/15/2025', '1,487.02', '440.00', '1,091.47', '355.55', '0.00', 'REG', 'PST', '01/14/2025', '01/15/2025', '01/15/2025', '01/15/2025')",
-        "INSERT INTO CDW_PMT_HIST VALUES ('PMT-2025030001', 'LN-2019-00142', '03/10/2025', '500.00', '500.00', '0.00', '0.00', '0.00', 'EXT', 'PST', '03/09/2025', '03/10/2025', '03/10/2025', '03/10/2025')",
-        "INSERT INTO CDW_PMT_HIST VALUES ('PMT-2025070001', 'LN-2019-00142', '07/15/2025', '700.00', '300.00', '400.00', '0.00', '0.00', 'PRT', 'PST', '07/14/2025', '07/15/2025', '07/15/2025', '07/15/2025')",
-        "INSERT INTO CDW_PMT_HIST VALUES ('PMT-2025099999', 'LN-2019-00142', '13/45/2025', '1,487.02', '450.00', '1,081.47', '355.55', '0.00', 'REG', 'PND', NULL, NULL, NULL, NULL)",
-        "INSERT INTO CDW_PMT_HIST VALUES ('PMT-ORPHAN0001', 'LN-9999-00001', '12/01/2025', '100.00', '100.00', '0.00', '0.00', '0.00', 'REG', 'PST', NULL, NULL, NULL, NULL)"
+        "INSERT INTO payments (legacy_seq_nbr, loan_account_id, payment_date, total_amount, principal_amount, interest_amount, escrow_amount, late_fee, type, status) SELECT 'PMT-2024060001', id, DATE '2024-06-15', 5000.00, 5000.00, 0.00, 0.00, 0.00, 'PREPAYMENT', 'POSTED' FROM loan_accounts WHERE account_number = 'LN-2019-00142'",
+        "INSERT INTO payments (legacy_seq_nbr, loan_account_id, payment_date, total_amount, principal_amount, interest_amount, escrow_amount, late_fee, type, status) SELECT 'PMT-2025010001', id, DATE '2025-01-15', 1487.02, 440.00, 1091.47, 355.55, 0.00, 'REGULAR', 'POSTED' FROM loan_accounts WHERE account_number = 'LN-2019-00142'",
+        "INSERT INTO payments (legacy_seq_nbr, loan_account_id, payment_date, total_amount, principal_amount, interest_amount, escrow_amount, late_fee, type, status) SELECT 'PMT-2025030001', id, DATE '2025-03-10', 500.00, 500.00, 0.00, 0.00, 0.00, 'EXTRA', 'POSTED' FROM loan_accounts WHERE account_number = 'LN-2019-00142'",
+        "INSERT INTO payments (legacy_seq_nbr, loan_account_id, payment_date, total_amount, principal_amount, interest_amount, escrow_amount, late_fee, type, status) SELECT 'PMT-2025070001', id, DATE '2025-07-15', 700.00, 300.00, 400.00, 0.00, 0.00, 'PARTIAL', 'POSTED' FROM loan_accounts WHERE account_number = 'LN-2019-00142'"
 })
 class LoanPaymentHistoryApiTest {
 
@@ -49,21 +48,21 @@ class LoanPaymentHistoryApiTest {
     @Test
     void paymentHistoryTableIsIndexedByLoanAccount() {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEX_COLUMNS"
-                + " WHERE TABLE_NAME = 'CDW_PMT_HIST' AND COLUMN_NAME = 'LN_ACCT_NBR' AND ORDINAL_POSITION = 1",
+                + " WHERE TABLE_NAME = 'PAYMENTS' AND COLUMN_NAME = 'LOAN_ACCOUNT_ID' AND ORDINAL_POSITION = 1",
                 Integer.class);
         assertThat(count).isEqualTo(1);
     }
 
     @Test
-    void returnsAllPaymentsNewestFirstAcrossYearsWithUnparseableDateLast() throws Exception {
+    void returnsAllPaymentsNewestFirstAcrossYears() throws Exception {
         mvc.perform(get(URL))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalElements").value(6))
                 .andExpect(jsonPath("$.totalPages").value(1))
                 .andExpect(jsonPath("$.content[*].paymentId").value(contains(
                         "PMT-2025120001", "PMT-2025110001", "PMT-2025070001", "PMT-2025030001",
-                        "PMT-2025010001", "PMT-2024060001", "PMT-2025099999")));
+                        "PMT-2025010001", "PMT-2024060001")));
     }
 
     @Test
@@ -72,13 +71,13 @@ class LoanPaymentHistoryApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.size").value(3))
-                .andExpect(jsonPath("$.totalElements").value(7))
-                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.totalPages").value(2))
                 .andExpect(jsonPath("$.content[*].paymentId").value(contains(
                         "PMT-2025030001", "PMT-2025010001", "PMT-2024060001")));
-        mvc.perform(get(URL).param("page", "2").param("size", "3"))
+        mvc.perform(get(URL).param("page", "1").param("size", "4"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[*].paymentId").value(contains("PMT-2025099999")));
+                .andExpect(jsonPath("$.content[*].paymentId").value(contains("PMT-2025010001", "PMT-2024060001")));
     }
 
     @Test
@@ -86,12 +85,12 @@ class LoanPaymentHistoryApiTest {
         mvc.perform(get(URL).param("page", "5").param("size", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(0)))
-                .andExpect(jsonPath("$.totalElements").value(7))
-                .andExpect(jsonPath("$.totalPages").value(3));
+                .andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.totalPages").value(2));
     }
 
     @Test
-    void filtersByInclusiveDateRangeAndExcludesUnparseableDates() throws Exception {
+    void filtersByInclusiveDateRange() throws Exception {
         mvc.perform(get(URL).param("fromDate", "2025-01-15").param("toDate", "2025-07-15"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(3))
@@ -141,7 +140,7 @@ class LoanPaymentHistoryApiTest {
     }
 
     @Test
-    void unknownLoanReturns404EvenWhenOrphanPaymentsExist() throws Exception {
+    void unknownLoanReturns404() throws Exception {
         mvc.perform(get("/api/loans/LN-9999-00001/payments"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))

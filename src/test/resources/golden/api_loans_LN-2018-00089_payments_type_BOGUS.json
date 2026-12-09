@@ -1,0 +1,1 @@
+{"status":400,"error":"Bad Request","message":"Unknown payment type 'BOGUS'; expected one of [REG, EXT, PRT, PRE] or [Regular, Extra, Partial, Prepayment]","path":"/api/loans/LN-2018-00089/payments"}

@@ -1,133 +1,102 @@
 package com.workshop.loanservice.service;
 
+import com.workshop.loanservice.domain.LegacyCoded;
+import com.workshop.loanservice.domain.PaymentType;
 import com.workshop.loanservice.dto.BorrowerDto;
 import com.workshop.loanservice.dto.LoanSummaryDto;
 import com.workshop.loanservice.dto.PagedResponse;
 import com.workshop.loanservice.dto.PaymentDto;
-import com.workshop.loanservice.entity.LegacyBorrower;
-import com.workshop.loanservice.entity.LegacyLoanAccount;
-import com.workshop.loanservice.entity.LegacyLoanProduct;
-import com.workshop.loanservice.entity.LegacyPayment;
+import com.workshop.loanservice.entity.Borrower;
+import com.workshop.loanservice.entity.LoanAccount;
+import com.workshop.loanservice.entity.Payment;
 import com.workshop.loanservice.exception.InvalidRequestException;
 import com.workshop.loanservice.exception.ResourceNotFoundException;
-import com.workshop.loanservice.repository.LegacyBorrowerRepository;
-import com.workshop.loanservice.repository.LegacyLoanAccountRepository;
-import com.workshop.loanservice.repository.LegacyLoanProductRepository;
-import com.workshop.loanservice.repository.LegacyPaymentRepository;
-import com.workshop.loanservice.validation.FieldChecks;
+import com.workshop.loanservice.repository.BorrowerRepository;
+import com.workshop.loanservice.repository.LoanAccountRepository;
+import com.workshop.loanservice.repository.PaymentRepository;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
 /**
- * Service layer that reads from legacy tables and translates
- * cryptic legacy fields into clean DTOs.
- *
- * MIGRATION TASK: This service contains all the translation logic
- * between legacy string-typed fields and proper Java types.
- * When switching data sources, this layer needs to be updated
- * (or replaced) to read from the modern schema.
+ * Reads the modern schema and maps typed entities to the API DTOs. Code ↔ display conversion is
+ * delegated to the {@code domain} enums; dates are rendered as MM/DD/YYYY as the legacy API did.
  */
 @Service
+@Transactional(readOnly = true)
 public class LoanService {
 
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 100;
 
-    private static final Map<String, String> PAYMENT_TYPES = new LinkedHashMap<>();
+    private static final DateTimeFormatter API_DATE = DateTimeFormatter.ofPattern("MM/dd/uuuu");
+    private static final Sort BY_ID = Sort.by("id");
 
-    static {
-        PAYMENT_TYPES.put("REG", "Regular");
-        PAYMENT_TYPES.put("EXT", "Extra");
-        PAYMENT_TYPES.put("PRT", "Partial");
-        PAYMENT_TYPES.put("PRE", "Prepayment");
-    }
+    /**
+     * Newest first; ties by legacy PMT_SEQ_NBR, then surrogate id, both descending
+     * (the legacy API broke ties by PMT_SEQ_NBR).
+     */
+    private static final Comparator<Payment> NEWEST_FIRST = Comparator
+            .comparing(Payment::getPaymentDate, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(Payment::getLegacySeqNbr, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(Payment::getId, Comparator.nullsLast(Comparator.reverseOrder()));
 
-    /** A payment with its legacy MM/DD/YYYY date parsed once; {@code date} is null when unparseable. */
-    private record DatedPayment(LegacyPayment payment, LocalDate date) {
-    }
+    private final BorrowerRepository borrowerRepository;
+    private final LoanAccountRepository loanAccountRepository;
+    private final PaymentRepository paymentRepository;
 
-    /** Newest first by parsed payment date; rows whose legacy date cannot be parsed sort last. */
-    private static final Comparator<DatedPayment> NEWEST_FIRST = Comparator
-            .comparing(DatedPayment::date, Comparator.nullsLast(Comparator.reverseOrder()))
-            .thenComparing(d -> d.payment().getPaymentSequenceNumber(), Comparator.reverseOrder());
-
-    private final LegacyBorrowerRepository borrowerRepository;
-    private final LegacyLoanAccountRepository loanAccountRepository;
-    private final LegacyLoanProductRepository loanProductRepository;
-    private final LegacyPaymentRepository paymentRepository;
-
-    public LoanService(LegacyBorrowerRepository borrowerRepository,
-                       LegacyLoanAccountRepository loanAccountRepository,
-                       LegacyLoanProductRepository loanProductRepository,
-                       LegacyPaymentRepository paymentRepository) {
+    public LoanService(BorrowerRepository borrowerRepository,
+                       LoanAccountRepository loanAccountRepository,
+                       PaymentRepository paymentRepository) {
         this.borrowerRepository = borrowerRepository;
         this.loanAccountRepository = loanAccountRepository;
-        this.loanProductRepository = loanProductRepository;
         this.paymentRepository = paymentRepository;
     }
 
     public List<LoanSummaryDto> getAllLoans() {
-        Map<String, LegacyLoanProduct> products = loanProductRepository.findAll()
-                .stream()
-                .collect(Collectors.toMap(LegacyLoanProduct::getProductCode, p -> p));
-
-        return loanAccountRepository.findAll().stream()
-                .map(acct -> toLoanSummary(acct, products.get(acct.getProductCode())))
-                .collect(Collectors.toList());
+        return loanAccountRepository.findAll(BY_ID).stream()
+                .map(this::toLoanSummary)
+                .toList();
     }
 
     public LoanSummaryDto getLoanById(String loanAccountNumber) {
-        LegacyLoanAccount acct = loanAccountRepository.findById(loanAccountNumber)
-                .orElseThrow(() -> new ResourceNotFoundException("Loan not found: " + loanAccountNumber));
-        LegacyLoanProduct product = loanProductRepository.findById(acct.getProductCode())
-                .orElse(null);
-        return toLoanSummary(acct, product);
+        return toLoanSummary(findLoan(loanAccountNumber));
     }
 
     public List<BorrowerDto> getAllBorrowers() {
-        return borrowerRepository.findAll().stream()
+        return borrowerRepository.findAll(BY_ID).stream()
                 .map(this::toBorrowerDto)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     public BorrowerDto getBorrowerById(String borrowerId) {
-        LegacyBorrower borrower = borrowerRepository.findById(borrowerId)
+        Borrower borrower = borrowerRepository.findByExternalId(borrowerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Borrower not found: " + borrowerId));
         BorrowerDto dto = toBorrowerDto(borrower);
-
-        // Attach loans for this borrower
-        Map<String, LegacyLoanProduct> products = loanProductRepository.findAll()
-                .stream()
-                .collect(Collectors.toMap(LegacyLoanProduct::getProductCode, p -> p));
-        List<LoanSummaryDto> loans = loanAccountRepository.findByBorrowerId(borrowerId)
-                .stream()
-                .map(acct -> toLoanSummary(acct, products.get(acct.getProductCode())))
-                .collect(Collectors.toList());
-        dto.setLoans(loans);
-
+        dto.setLoans(loanAccountRepository.findByBorrowerId(borrower.getId()).stream()
+                .sorted(Comparator.comparing(LoanAccount::getId))
+                .map(this::toLoanSummary)
+                .toList());
         return dto;
     }
 
     public List<PaymentDto> getPaymentsByLoan(String loanAccountNumber) {
-        return paymentRepository.findByLoanAccountNumberOrderByPaymentDateDesc(loanAccountNumber)
-                .stream()
+        return paymentRepository.findByLoanAccountAccountNumberOrderByPaymentDateDesc(loanAccountNumber).stream()
+                .sorted(NEWEST_FIRST)
                 .map(this::toPaymentDto)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     /**
      * Paginated payment history for an existing loan, filtered by an inclusive payment-date range and
-     * payment type. Legacy dates are MM/DD/YYYY strings, so filtering and ordering happen after parsing
-     * here rather than in SQL; when dates are filtered, rows with unparseable dates are excluded.
+     * payment type (legacy code or display name, case-insensitive).
      */
     public PagedResponse<PaymentDto> getPaymentHistory(String loanAccountNumber, LocalDate fromDate,
                                                        LocalDate toDate, String type, int page, int size) {
@@ -140,19 +109,15 @@ public class LoanService {
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new InvalidRequestException("fromDate must not be after toDate");
         }
-        String typeCode = type == null || type.isBlank() ? null : resolvePaymentTypeCode(type);
-        if (!loanAccountRepository.existsById(loanAccountNumber)) {
-            throw new ResourceNotFoundException("Loan not found: " + loanAccountNumber);
-        }
+        PaymentType paymentType = type == null || type.isBlank() ? null : resolvePaymentType(type);
+        LoanAccount loan = findLoan(loanAccountNumber);
 
         boolean filterByDate = fromDate != null || toDate != null;
-        List<DatedPayment> filtered = paymentRepository.findByLoanAccountNumber(loanAccountNumber).stream()
-                .filter(p -> typeCode == null || (p.getTypeCode() != null
-                        && typeCode.equals(FieldChecks.normalizeCode(p.getTypeCode()))))
-                .map(p -> new DatedPayment(p, FieldChecks.parseDate(p.getPaymentDate()).orElse(null)))
-                .filter(d -> !filterByDate || (d.date() != null
-                        && (fromDate == null || !d.date().isBefore(fromDate))
-                        && (toDate == null || !d.date().isAfter(toDate))))
+        List<Payment> filtered = paymentRepository.findByLoanAccountId(loan.getId()).stream()
+                .filter(p -> paymentType == null || paymentType == p.getType())
+                .filter(p -> !filterByDate || (p.getPaymentDate() != null
+                        && (fromDate == null || !p.getPaymentDate().isBefore(fromDate))
+                        && (toDate == null || !p.getPaymentDate().isAfter(toDate))))
                 .sorted(NEWEST_FIRST)
                 .toList();
 
@@ -160,134 +125,81 @@ public class LoanService {
         List<PaymentDto> content = filtered.stream()
                 .skip(offset)
                 .limit(size)
-                .map(d -> toPaymentDto(d.payment()))
+                .map(this::toPaymentDto)
                 .toList();
         int totalPages = (int) ((filtered.size() + (long) size - 1) / size);
         return new PagedResponse<>(content, page, size, filtered.size(), totalPages);
     }
 
-    private String resolvePaymentTypeCode(String type) {
-        String value = type.trim();
-        String code = value.toUpperCase(Locale.ROOT);
-        if (PAYMENT_TYPES.containsKey(code)) {
-            return code;
-        }
-        Optional<String> byName = PAYMENT_TYPES.entrySet().stream()
-                .filter(e -> e.getValue().equalsIgnoreCase(value))
-                .map(Map.Entry::getKey)
-                .findFirst();
-        return byName.orElseThrow(() -> new InvalidRequestException(
-                "Unknown payment type '" + type + "'; expected one of " + PAYMENT_TYPES.keySet()
-                        + " or " + PAYMENT_TYPES.values()));
+    private LoanAccount findLoan(String loanAccountNumber) {
+        return loanAccountRepository.findByAccountNumber(loanAccountNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Loan not found: " + loanAccountNumber));
     }
 
-    // =========================================================================
-    // LEGACY TRANSLATION METHODS
-    // These methods handle the messy conversion from legacy string fields
-    // to proper types. After migration, these should be simplified or removed.
-    // =========================================================================
+    private static PaymentType resolvePaymentType(String type) {
+        return PaymentType.fromCodeOrDisplayName(type).orElseThrow(() -> new InvalidRequestException(
+                "Unknown payment type '" + type + "'; expected one of "
+                        + Arrays.stream(PaymentType.values()).map(PaymentType::code).toList()
+                        + " or " + Arrays.stream(PaymentType.values()).map(PaymentType::displayName).toList()));
+    }
 
-    private LoanSummaryDto toLoanSummary(LegacyLoanAccount acct, LegacyLoanProduct product) {
+    private LoanSummaryDto toLoanSummary(LoanAccount acct) {
+        Borrower borrower = acct.getBorrower();
         LoanSummaryDto dto = new LoanSummaryDto();
-        dto.setLoanAccountNumber(acct.getLoanAccountNumber());
-        dto.setBorrowerName(acct.getBorrowerFirstName() + " " + acct.getBorrowerLastName());
-        dto.setProductDescription(product != null ? product.getDescription() : acct.getProductCode());
-        dto.setOriginalAmount(parseLegacyAmount(acct.getOriginalAmount()));
-        dto.setCurrentBalance(parseLegacyAmount(acct.getCurrentBalance()));
-        dto.setInterestRate(parseLegacyDecimal(acct.getInterestRate()));
-        dto.setMonthlyPayment(parseLegacyAmount(acct.getMonthlyPayment()));
-        dto.setStatus(expandStatusCode(acct.getStatusCode()));
-        dto.setOriginationDate(acct.getOriginationDate());
+        dto.setLoanAccountNumber(acct.getAccountNumber());
+        dto.setBorrowerName(borrower.getFirstName() + " " + borrower.getLastName());
+        dto.setProductDescription(acct.getProduct().getName());
+        dto.setOriginalAmount(orZero(acct.getOriginalAmount()));
+        dto.setCurrentBalance(orZero(acct.getCurrentBalance()));
+        dto.setInterestRate(orZero(acct.getInterestRate()));
+        dto.setMonthlyPayment(orZero(acct.getMonthlyPayment()));
+        dto.setStatus(display(acct.getStatus()));
+        dto.setOriginationDate(format(acct.getOriginationDate()));
         dto.setPropertyAddress(acct.getPropertyAddress() + ", " + acct.getPropertyCity()
                 + ", " + acct.getPropertyState() + " " + acct.getPropertyZip());
-        dto.setPropertyType(expandPropertyType(acct.getPropertyType()));
+        dto.setPropertyType(display(acct.getPropertyType()));
         return dto;
     }
 
-    private BorrowerDto toBorrowerDto(LegacyBorrower borrower) {
+    private BorrowerDto toBorrowerDto(Borrower borrower) {
         BorrowerDto dto = new BorrowerDto();
-        dto.setId(borrower.getBorrowerId());
+        dto.setId(borrower.getExternalId());
         String middle = borrower.getMiddleInitial() != null ? " " + borrower.getMiddleInitial() + "." : "";
         dto.setFullName(borrower.getFirstName() + middle + " " + borrower.getLastName());
         dto.setEmail(borrower.getEmail());
-        dto.setPhone(borrower.getPhoneNumber());
+        dto.setPhone(borrower.getPhone());
         dto.setCity(borrower.getCity());
-        dto.setState(borrower.getStateCode());
-        dto.setCreditScore(parseLegacyInteger(borrower.getCreditScore()));
+        dto.setState(borrower.getState());
+        dto.setCreditScore(borrower.getCreditScore());
         dto.setEmploymentStatus(borrower.getEmploymentStatus());
         return dto;
     }
 
-    private PaymentDto toPaymentDto(LegacyPayment pmt) {
+    private PaymentDto toPaymentDto(Payment pmt) {
         PaymentDto dto = new PaymentDto();
-        dto.setPaymentId(pmt.getPaymentSequenceNumber());
-        dto.setLoanAccountNumber(pmt.getLoanAccountNumber());
-        dto.setPaymentDate(pmt.getPaymentDate());
-        dto.setTotalAmount(parseLegacyAmount(pmt.getTotalAmount()));
-        dto.setPrincipalAmount(parseLegacyAmount(pmt.getPrincipalAmount()));
-        dto.setInterestAmount(parseLegacyAmount(pmt.getInterestAmount()));
-        dto.setEscrowAmount(parseLegacyAmount(pmt.getEscrowAmount()));
-        dto.setLateFee(parseLegacyAmount(pmt.getLateFee()));
-        dto.setType(expandPaymentType(pmt.getTypeCode()));
-        dto.setStatus(expandPaymentStatus(pmt.getStatusCode()));
+        dto.setPaymentId(pmt.getLegacySeqNbr() != null ? pmt.getLegacySeqNbr() : String.valueOf(pmt.getId()));
+        dto.setLoanAccountNumber(pmt.getLoanAccount().getAccountNumber());
+        dto.setPaymentDate(format(pmt.getPaymentDate()));
+        dto.setTotalAmount(orZero(pmt.getTotalAmount()));
+        dto.setPrincipalAmount(orZero(pmt.getPrincipalAmount()));
+        dto.setInterestAmount(orZero(pmt.getInterestAmount()));
+        dto.setEscrowAmount(orZero(pmt.getEscrowAmount()));
+        dto.setLateFee(orZero(pmt.getLateFee()));
+        dto.setType(display(pmt.getType()));
+        dto.setStatus(display(pmt.getStatus()));
         return dto;
     }
 
-    /**
-     * Parse legacy amount strings like "285,000", "1,487.02" or the reversal form "(1,000.00)" into BigDecimal.
-     * Values {@link FieldChecks#parseAmount} rejects fall back to stripping commas.
-     */
-    private BigDecimal parseLegacyAmount(String amount) {
-        if (amount == null || amount.isBlank()) return BigDecimal.ZERO;
-        return FieldChecks.parseAmount(amount)
-                .orElseGet(() -> new BigDecimal(amount.trim().replace(",", "")));
+    /** The legacy API reported blank amounts as 0. */
+    private static BigDecimal orZero(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
     }
 
-    private BigDecimal parseLegacyDecimal(String value) {
-        if (value == null || value.isBlank()) return BigDecimal.ZERO;
-        return new BigDecimal(value.trim());
+    private static String display(LegacyCoded value) {
+        return value != null ? value.displayName() : "Unknown";
     }
 
-    private Integer parseLegacyInteger(String value) {
-        if (value == null || value.isBlank()) return null;
-        return Integer.parseInt(value.trim());
-    }
-
-    private String expandStatusCode(String code) {
-        if (code == null) return "Unknown";
-        return switch (FieldChecks.normalizeCode(code)) {
-            case "ACT" -> "Active";
-            case "CLO" -> "Closed";
-            case "DFT" -> "Default";
-            case "FRB" -> "Forbearance";
-            default -> code;
-        };
-    }
-
-    private String expandPropertyType(String code) {
-        if (code == null) return "Unknown";
-        return switch (FieldChecks.normalizeCode(code)) {
-            case "SFR" -> "Single Family Residence";
-            case "CND" -> "Condominium";
-            case "MFR" -> "Multi-Family Residence";
-            case "TWN" -> "Townhouse";
-            default -> code;
-        };
-    }
-
-    private String expandPaymentType(String code) {
-        if (code == null) return "Unknown";
-        return PAYMENT_TYPES.getOrDefault(FieldChecks.normalizeCode(code), code);
-    }
-
-    private String expandPaymentStatus(String code) {
-        if (code == null) return "Unknown";
-        return switch (FieldChecks.normalizeCode(code)) {
-            case "PST" -> "Posted";
-            case "REV" -> "Reversed";
-            case "NSF" -> "Non-Sufficient Funds";
-            case "PND" -> "Pending";
-            default -> code;
-        };
+    private static String format(LocalDate date) {
+        return date != null ? date.format(API_DATE) : null;
     }
 }
